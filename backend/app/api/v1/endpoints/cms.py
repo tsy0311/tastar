@@ -1,6 +1,7 @@
 """
 CMS Endpoints for Field Management and AI Suggestions
 """
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional, Dict, Any
@@ -9,6 +10,7 @@ from app.database.cms_models import FieldDefinition, CustomFieldValue, AISuggest
 from app.services.ai_suggestion_service import ai_suggestion_service
 from app.core.dependencies import get_current_user
 from app.database.models import User
+from app.database import models
 from app.schemas.cms import (
     FieldDefinitionCreate,
     FieldDefinitionResponse,
@@ -23,6 +25,49 @@ from app.schemas.cms import (
 
 router = APIRouter()
 
+# Entity types whose rows carry a company_id, used to scope values of global fields
+_COMPANY_ENTITY_MODELS = {
+    "customer": models.Customer,
+    "invoice": models.Invoice,
+    "supplier": models.Supplier,
+    "material": models.Material,
+    "payment": models.Payment,
+    "bill": models.Bill,
+}
+
+
+def _check_entity(db: Session, user: User, field_def: FieldDefinition, entity_type: str, entity_id):
+    """Parse entity_id; for global fields (shared rows) require the entity to belong to the caller's company."""
+    eid = None
+    if entity_id:
+        try:
+            eid = entity_id if isinstance(entity_id, uuid.UUID) else uuid.UUID(str(entity_id))
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Entity not found")
+    if field_def.company_id is None:
+        model = _COMPANY_ENTITY_MODELS.get(entity_type)
+        if model is None or eid is None or not db.query(model).filter(
+            model.id == eid, model.company_id == user.company_id
+        ).first():
+            raise HTTPException(status_code=404, detail="Entity not found")
+    return eid
+
+
+def _get_visible_field(db: Session, user: User, field_id) -> FieldDefinition:
+    """Field definition owned by the caller's company or global; otherwise 404."""
+    try:
+        fid = field_id if isinstance(field_id, uuid.UUID) else uuid.UUID(str(field_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Field definition not found")
+    field_def = db.query(FieldDefinition).filter(
+        FieldDefinition.id == fid,
+        (FieldDefinition.company_id == user.company_id) | (FieldDefinition.company_id.is_(None))
+    ).first()
+    if not field_def:
+        raise HTTPException(status_code=404, detail="Field definition not found")
+    return field_def
+
+
 @router.get("/fields", response_model=List[FieldDefinitionResponse])
 async def get_field_definitions(
     entity_type: str = Query(..., description="Entity type (company, customer, invoice, etc.)"),
@@ -35,19 +80,13 @@ async def get_field_definitions(
         FieldDefinition.entity_type == entity_type
     )
     
-    # Filter by company or global fields
-    if company_id:
-        from uuid import UUID
-        query = query.filter(
-            (FieldDefinition.company_id == UUID(company_id)) | 
-            (FieldDefinition.company_id.is_(None))
-        )
-    else:
-        # Use current user's company
-        query = query.filter(
-            (FieldDefinition.company_id == current_user.company_id) | 
-            (FieldDefinition.company_id.is_(None))
-        )
+    # A caller can only list their own company's fields (plus global ones)
+    if company_id and company_id != str(current_user.company_id):
+        raise HTTPException(status_code=404, detail="Company not found")
+    query = query.filter(
+        (FieldDefinition.company_id == current_user.company_id) | 
+        (FieldDefinition.company_id.is_(None))
+    )
     
     fields = query.order_by(FieldDefinition.field_order).all()
     
@@ -134,12 +173,9 @@ async def get_ai_suggestion(
 ):
     """Get AI suggestion for a field"""
     # Get field definition
-    field_def = db.query(FieldDefinition).filter(
-        FieldDefinition.id == request.field_definition_id
-    ).first()
+    field_def = _get_visible_field(db, current_user, request.field_definition_id)
     
-    if not field_def:
-        raise HTTPException(status_code=404, detail="Field definition not found")
+    eid = _check_entity(db, current_user, field_def, request.entity_type, request.entity_id) if request.entity_id else None
     
     if not field_def.ai_enabled:
         return {
@@ -162,7 +198,7 @@ async def get_ai_suggestion(
         suggestion = AISuggestion(
             field_definition_id=request.field_definition_id,
             entity_type=request.entity_type,
-            entity_id=request.entity_id,
+            entity_id=eid,
             suggested_value=suggestion_data["suggestion"],
             confidence_score=str(suggestion_data["confidence"]),
             suggestion_context=request.existing_data
@@ -232,13 +268,17 @@ async def get_field_values(
     current_user: User = Depends(get_current_user)
 ):
     """Get custom field values for an entity"""
+    field_def = _get_visible_field(db, current_user, field_id)
+    
+    eid = _check_entity(db, current_user, field_def, entity_type, entity_id)
+    
     query = db.query(CustomFieldValue).filter(
-        CustomFieldValue.field_definition_id == field_id,
+        CustomFieldValue.field_definition_id == field_def.id,
         CustomFieldValue.entity_type == entity_type
     )
     
     if entity_id:
-        query = query.filter(CustomFieldValue.entity_id == entity_id)
+        query = query.filter(CustomFieldValue.entity_id == eid)
     
     values = query.all()
     

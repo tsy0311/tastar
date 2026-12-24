@@ -8,14 +8,63 @@ import httpx
 from app.core.config import settings
 from app.core.logging import logger
 import json
+import ipaddress
+import socket
+from urllib.parse import urlsplit
+
+
+class UnsafeURLError(ValueError):
+    """Raised when an outbound integration URL is not allowed."""
+
+
+def _resolve_public(host: str) -> bool:
+    """True if every address the host resolves to is a public (global) IP."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        return False
+    addrs = {info[4][0] for info in infos}
+    return bool(addrs) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
+
+
+def validate_outbound_url(url: str) -> str:
+    """Allow only https URLs with a public hostname, no credentials, default port."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise UnsafeURLError("Invalid URL")
+    if parts.scheme != "https" or not parts.hostname:
+        raise UnsafeURLError("URL must use https")
+    if parts.username or parts.password:
+        raise UnsafeURLError("URL must not contain credentials")
+    if port not in (None, 443):
+        raise UnsafeURLError("Only the default https port is allowed")
+    host = parts.hostname.rstrip(".").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise UnsafeURLError("Host not allowed")
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global:
+            raise UnsafeURLError("Host not allowed")
+    elif not _resolve_public(host):
+        raise UnsafeURLError("Host does not resolve to a public address")
+    return url.rstrip("/")
 
 class ERPIntegrationService:
     """Service for ERP system integrations (SAP, Oracle, NetSuite, etc.)"""
     
     def __init__(self, erp_type: str = "generic", api_key: Optional[str] = None, base_url: Optional[str] = None):
+        if not api_key:
+            raise ValueError("api_key is required")
+        if not base_url:
+            raise ValueError("base_url is required")
         self.erp_type = erp_type
-        self.api_key = api_key or settings.OPENAI_API_KEY  # Placeholder
-        self.base_url = base_url or "https://api.erp.example.com"
+        self.api_key = api_key  # company-supplied only; server secrets are never sent to external URLs
+        self.base_url = validate_outbound_url(base_url)
         self.client = httpx.AsyncClient(timeout=30.0)
     
     async def sync_customers(self, customers: List[Dict]) -> Dict[str, Any]:
@@ -69,9 +118,13 @@ class AccountingIntegrationService:
     """Service for accounting software integrations (QuickBooks, Xero, Sage, etc.)"""
     
     def __init__(self, accounting_type: str = "quickbooks", api_key: Optional[str] = None, base_url: Optional[str] = None):
+        if not api_key:
+            raise ValueError("api_key is required")
+        if not base_url:
+            raise ValueError("base_url is required")
         self.accounting_type = accounting_type
         self.api_key = api_key
-        self.base_url = base_url or "https://api.accounting.example.com"
+        self.base_url = validate_outbound_url(base_url)
         self.client = httpx.AsyncClient(timeout=30.0)
     
     async def sync_chart_of_accounts(self) -> Dict[str, Any]:
@@ -125,8 +178,10 @@ class EmailIntegrationService:
     """Service for email integrations (SendGrid, Mailgun, SMTP, etc.)"""
     
     def __init__(self, email_type: str = "sendgrid", api_key: Optional[str] = None):
+        if not api_key:
+            raise ValueError("api_key is required")
         self.email_type = email_type
-        self.api_key = api_key or settings.SENDGRID_API_KEY
+        self.api_key = api_key  # company-supplied only; the server's key is never used
         self.client = httpx.AsyncClient(timeout=30.0)
     
     async def send_email(
@@ -238,7 +293,7 @@ class EmailIntegrationService:
         await self.client.aclose()
 
 class IntegrationService:
-    """Main integration service that manages all integrations"""
+    """Integrations of one company"""
     
     def __init__(self):
         self.erp_service: Optional[ERPIntegrationService] = None
@@ -281,6 +336,20 @@ class IntegrationService:
         if self.email_service:
             await self.email_service.close()
 
-# Global instance
-integration_service = IntegrationService()
+class IntegrationRegistry:
+    """Integration configuration kept per company (in memory, per process)"""
+    
+    def __init__(self):
+        self._by_company: Dict[str, IntegrationService] = {}
+    
+    def for_company(self, company_id) -> IntegrationService:
+        """Integrations of one company, created on first use"""
+        return self._by_company.setdefault(str(company_id), IntegrationService())
+    
+    def get(self, company_id) -> Optional[IntegrationService]:
+        return self._by_company.get(str(company_id))
+
+
+# Global registry (one IntegrationService per company)
+integration_service = IntegrationRegistry()
 

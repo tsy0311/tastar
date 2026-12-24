@@ -1,5 +1,5 @@
 # Core Framework
-fastapi==0.109.2
+fastapi==0.168.4
 uvicorn[standard]==0.24.0
 pydantic==2.12.5
 pydantic-settings==2.14.2
@@ -14,7 +14,7 @@ redis==5.0.1
 hiredis==2.2.3
 
 # Authentication & Security
-python-jose[cryptography]==3.4.0
+PyJWT==2.15.1
 passlib[bcrypt]==1.7.4
 python-multipart==0.0.31
 
@@ -41,7 +41,7 @@ transformers==4.57.3
 # If you encounter import errors, you can comment out pytesseract
 # The app will still work but OCR features will be limited
 pytesseract==0.3.10
-Pillow==12.3.0
+Pillow==13.0.0
 pdf2image==1.16.3
 
 # Data Validation

@@ -9,10 +9,15 @@ from pydantic import BaseModel
 
 from app.database.connection import get_db
 from app.database.models import User, Customer, Invoice, Bill
-from app.core.dependencies import get_current_active_user
-from app.services.integration_service import integration_service
+from app.core.dependencies import get_current_active_user, require_role
+from app.services.integration_service import integration_service, UnsafeURLError
 
 router = APIRouter()
+
+
+def _ints(user: User):
+    """Integration settings of the caller's company only"""
+    return integration_service.for_company(user.company_id)
 
 class ERPConfig(BaseModel):
     erp_type: str
@@ -37,18 +42,20 @@ class EmailRequest(BaseModel):
 @router.post("/erp/configure")
 async def configure_erp(
     config: ERPConfig,
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(require_role("admin"))
 ):
     """Configure ERP integration"""
     try:
-        integration_service.initialize_erp(
+        integration_service.for_company(current_user.company_id).initialize_erp(
             config.erp_type,
             config.api_key,
             config.base_url
         )
         return {"success": True, "message": f"ERP integration configured: {config.erp_type}"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except (UnsafeURLError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Integration configuration failed")
 
 @router.post("/erp/sync/customers")
 async def sync_customers_to_erp(
@@ -57,7 +64,7 @@ async def sync_customers_to_erp(
     db: Session = Depends(get_db)
 ):
     """Sync customers to ERP system"""
-    if not integration_service.erp_service:
+    if not _ints(current_user).erp_service:
         raise HTTPException(status_code=400, detail="ERP integration not configured")
     
     try:
@@ -87,7 +94,7 @@ async def sync_customers_to_erp(
             for c in customers
         ]
         
-        result = await integration_service.erp_service.sync_customers(customer_data)
+        result = await _ints(current_user).erp_service.sync_customers(customer_data)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -99,7 +106,7 @@ async def sync_invoices_to_erp(
     db: Session = Depends(get_db)
 ):
     """Sync invoices to ERP system"""
-    if not integration_service.erp_service:
+    if not _ints(current_user).erp_service:
         raise HTTPException(status_code=400, detail="ERP integration not configured")
     
     try:
@@ -124,7 +131,7 @@ async def sync_invoices_to_erp(
             for inv in invoices
         ]
         
-        result = await integration_service.erp_service.sync_invoices(invoice_data)
+        result = await _ints(current_user).erp_service.sync_invoices(invoice_data)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -134,11 +141,11 @@ async def get_erp_inventory(
     current_user: User = Depends(get_current_active_user)
 ):
     """Get inventory levels from ERP"""
-    if not integration_service.erp_service:
+    if not _ints(current_user).erp_service:
         raise HTTPException(status_code=400, detail="ERP integration not configured")
     
     try:
-        result = await integration_service.erp_service.get_inventory_levels()
+        result = await _ints(current_user).erp_service.get_inventory_levels()
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -146,18 +153,20 @@ async def get_erp_inventory(
 @router.post("/accounting/configure")
 async def configure_accounting(
     config: AccountingConfig,
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(require_role("admin"))
 ):
     """Configure accounting software integration"""
     try:
-        integration_service.initialize_accounting(
+        integration_service.for_company(current_user.company_id).initialize_accounting(
             config.accounting_type,
             config.api_key,
             config.base_url
         )
         return {"success": True, "message": f"Accounting integration configured: {config.accounting_type}"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except (UnsafeURLError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Integration configuration failed")
 
 @router.post("/accounting/sync/transactions")
 async def sync_transactions_to_accounting(
@@ -166,7 +175,7 @@ async def sync_transactions_to_accounting(
     db: Session = Depends(get_db)
 ):
     """Sync transactions to accounting system"""
-    if not integration_service.accounting_service:
+    if not _ints(current_user).accounting_service:
         raise HTTPException(status_code=400, detail="Accounting integration not configured")
     
     try:
@@ -200,7 +209,7 @@ async def sync_transactions_to_accounting(
                 "description": f"Bill {bill.bill_number}"
             })
         
-        result = await integration_service.accounting_service.sync_transactions(transactions)
+        result = await _ints(current_user).accounting_service.sync_transactions(transactions)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -208,29 +217,31 @@ async def sync_transactions_to_accounting(
 @router.post("/email/configure")
 async def configure_email(
     config: EmailConfig,
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(require_role("admin"))
 ):
     """Configure email service integration"""
     try:
-        integration_service.initialize_email(
+        integration_service.for_company(current_user.company_id).initialize_email(
             config.email_type,
             config.api_key
         )
         return {"success": True, "message": f"Email integration configured: {config.email_type}"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except (UnsafeURLError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Integration configuration failed")
 
 @router.post("/email/send")
 async def send_email(
     email: EmailRequest,
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(require_role("admin"))
 ):
     """Send email via integration service"""
-    if not integration_service.email_service:
+    if not _ints(current_user).email_service:
         raise HTTPException(status_code=400, detail="Email integration not configured")
     
     try:
-        result = await integration_service.email_service.send_email(
+        result = await _ints(current_user).email_service.send_email(
             email.to,
             email.subject,
             email.body,
@@ -243,10 +254,10 @@ async def send_email(
 @router.post("/email/send-bulk")
 async def send_bulk_emails(
     emails: List[EmailRequest],
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(require_role("admin"))
 ):
     """Send bulk emails"""
-    if not integration_service.email_service:
+    if not _ints(current_user).email_service:
         raise HTTPException(status_code=400, detail="Email integration not configured")
     
     try:
@@ -260,7 +271,7 @@ async def send_bulk_emails(
             for e in emails
         ]
         
-        result = await integration_service.email_service.send_bulk_emails(email_data)
+        result = await _ints(current_user).email_service.send_bulk_emails(email_data)
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -274,16 +285,16 @@ async def get_integration_status(
         "success": True,
         "integrations": {
             "erp": {
-                "configured": integration_service.erp_service is not None,
-                "type": integration_service.erp_service.erp_type if integration_service.erp_service else None
+                "configured": _ints(current_user).erp_service is not None,
+                "type": _ints(current_user).erp_service.erp_type if _ints(current_user).erp_service else None
             },
             "accounting": {
-                "configured": integration_service.accounting_service is not None,
-                "type": integration_service.accounting_service.accounting_type if integration_service.accounting_service else None
+                "configured": _ints(current_user).accounting_service is not None,
+                "type": _ints(current_user).accounting_service.accounting_type if _ints(current_user).accounting_service else None
             },
             "email": {
-                "configured": integration_service.email_service is not None,
-                "type": integration_service.email_service.email_type if integration_service.email_service else None
+                "configured": _ints(current_user).email_service is not None,
+                "type": _ints(current_user).email_service.email_type if _ints(current_user).email_service else None
             }
         }
     }

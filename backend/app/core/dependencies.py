@@ -1,6 +1,7 @@
 """
 FastAPI Dependencies
 """
+import uuid
 from typing import Generator
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -19,20 +20,21 @@ async def get_current_user(
     """Get current authenticated user"""
     token = credentials.credentials
     
+    credentials_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid authentication credentials",
+    )
     try:
         payload = decode_token(token)
-        user_id: str = str(payload.get("userId") or payload.get("user_id"))
-        
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid authentication credentials",
-            )
+        # Only access tokens authenticate requests; refresh tokens are for /auth/refresh only
+        if payload.get("type") != "access":
+            raise credentials_error
+        raw_id = payload.get("userId") or payload.get("user_id")
+        if not raw_id:
+            raise credentials_error
+        user_id = uuid.UUID(str(raw_id))
     except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication credentials",
-        )
+        raise credentials_error
     
     user = db.query(User).filter(
         User.id == user_id,
