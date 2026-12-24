@@ -5,6 +5,25 @@ from pydantic_settings import BaseSettings
 from typing import List
 import os
 from pathlib import Path
+import secrets
+
+_DEBUG = os.getenv("DEBUG", "False").lower() == "true"  # Secure by default; set DEBUG=true for local development
+_PLACEHOLDER_MARKER = "change-in-production"
+
+
+def _required_secret(name: str) -> str:
+    """Return the secret from the environment. No hardcoded fallback.
+
+    Outside DEBUG a missing or placeholder value is a startup error. In DEBUG a random,
+    per-process value is generated (tokens do not survive a restart).
+    """
+    value = os.getenv(name, "")
+    if value and _PLACEHOLDER_MARKER not in value:
+        return value
+    if not _DEBUG:
+        raise RuntimeError(f"{name} must be set to a strong random value (DEBUG is off)")
+    return secrets.token_urlsafe(48)
+
 
 class Settings(BaseSettings):
     """Application settings"""
@@ -12,7 +31,7 @@ class Settings(BaseSettings):
     # App
     APP_NAME: str = "Unified AI Business Assistant"
     VERSION: str = "1.0.0"
-    DEBUG: bool = os.getenv("DEBUG", "True").lower() == "true"  # Default to True for development
+    DEBUG: bool = _DEBUG
     HOST: str = "0.0.0.0"
     PORT: int = 8000
     
@@ -32,7 +51,7 @@ class Settings(BaseSettings):
     REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
     
     # JWT
-    JWT_SECRET: str = os.getenv("JWT_SECRET", "your-super-secret-jwt-key-change-in-production")
+    JWT_SECRET: str = _required_secret("JWT_SECRET")
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -41,7 +60,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173"]
     
     # Security
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
+    SECRET_KEY: str = _required_secret("SECRET_KEY")
     
     # AI Services
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
