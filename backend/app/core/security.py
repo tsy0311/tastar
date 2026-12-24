@@ -43,7 +43,8 @@ def create_refresh_token(data: Dict[str, Any]) -> str:
 def decode_token(token: str) -> Dict[str, Any]:
     """Decode and verify a JWT token"""
     try:
-        payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+        payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM],
+                             options={"require": ["exp"]})
         return payload
     except PyJWTError:
         raise ValueError("Invalid token")

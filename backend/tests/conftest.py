@@ -52,7 +52,7 @@ def make_user(db, company_name, admin=False):
     c = m.Company(name=company_name, country="US")
     db.add(c)
     db.flush()
-    u = m.User(company_id=c.id, email=f"{uuid.uuid4().hex[:8]}@example.test", password_hash="x",
+    u = m.User(company_id=c.id, email=f"{uuid.uuid4().hex[:8]}@example.com", password_hash="x",
                first_name="T", last_name="U", status="active")
     if admin:
         r = m.Role(company_id=c.id, name="admin")

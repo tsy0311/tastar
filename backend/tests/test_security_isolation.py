@@ -165,3 +165,28 @@ def test_expired_or_tampered_token_rejected(client, two_tenants):
     assert client.get("/api/v1/customers", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
     good = create_access_token({"userId": str(a.id)})
     assert client.get("/api/v1/customers", headers={"Authorization": f"Bearer {good[:-3]}abc"}).status_code == 401
+
+
+def test_token_without_exp_rejected(client, two_tenants):
+    import jwt
+    from app.core.security import settings
+    a, _ = two_tenants
+    t = jwt.encode({"userId": str(a.id), "type": "access"}, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    assert client.get("/api/v1/customers", headers={"Authorization": f"Bearer {t}"}).status_code == 401
+
+
+def test_non_admin_cannot_set_roles(client, db, two_tenants):
+    a, _ = two_tenants
+    r = client.put(f"/api/v1/users/{a.id}", headers=headers(a), json={"roles": ["admin"]})
+    assert r.status_code == 403, r.text
+    # own profile edits without roles still work
+    r = client.put(f"/api/v1/users/{a.id}", headers=headers(a), json={"first_name": "New"})
+    assert r.status_code == 200, r.text
+
+
+def test_admin_can_set_roles(client, db):
+    adm = make_user(db, "Z", admin=True)
+    db.add(m.Role(company_id=adm.company_id, name="viewer"))
+    db.commit()
+    r = client.put(f"/api/v1/users/{adm.id}", headers=headers(adm), json={"roles": ["viewer"]})
+    assert r.status_code == 200, r.text

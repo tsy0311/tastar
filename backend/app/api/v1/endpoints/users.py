@@ -1,6 +1,7 @@
 """
 User Management Endpoints
 """
+import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
@@ -176,8 +177,13 @@ async def update_user(
             detail="Insufficient permissions",
         )
     
+    try:
+        user_uuid = uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    
     user = db.query(User).filter(
-        User.id == user_id,
+        User.id == user_uuid,
         User.company_id == current_user.company_id,
         User.deleted_at.is_(None)
     ).first()
@@ -191,8 +197,16 @@ async def update_user(
     # Update fields
     update_data = user_data.model_dump(exclude_unset=True)
     
+    # Only admins may change roles
+    is_admin = "admin" in [r.name for r in current_user.roles]
+    if "roles" in update_data and not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions",
+        )
+    
     # Handle roles separately if provided
-    if "roles" in update_data and "admin" in [r.name for r in current_user.roles]:
+    if "roles" in update_data and is_admin:
         from sqlalchemy import delete, insert
         
         # Remove existing roles
