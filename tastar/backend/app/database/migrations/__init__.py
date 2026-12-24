@@ -1,7 +1,0 @@
-"""Database migrations package"""
-
-
-
-
-
-
