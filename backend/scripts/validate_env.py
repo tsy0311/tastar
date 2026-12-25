@@ -82,7 +82,7 @@ def main():
     print("\n📋 Current Configuration:")
     print(f"   DEBUG: {settings.DEBUG}")
     print(f"   DATABASE_URL: {settings.DATABASE_URL.split('@')[1] if '@' in settings.DATABASE_URL else 'configured'}")
-    print(f"   REDIS_URL: {settings.REDIS_URL}")
+    print(f"   REDIS_URL: {'configured' if settings.REDIS_URL else 'not configured'}")
     print(f"   STORAGE_TYPE: {settings.STORAGE_TYPE}")
     print(f"   LOG_LEVEL: {settings.LOG_LEVEL}")
     

@@ -26,6 +26,7 @@ Create or update `backend/.env` with the following variables:
 # Database
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/unified_ai
 REDIS_URL=redis://localhost:6379
+REDIS_PASSWORD=
 
 # Security (CHANGE THESE IN PRODUCTION!)
 SECRET_KEY=your-secret-key-change-in-production
@@ -583,6 +584,7 @@ JWT_SECRET=<generate-strong-random-key>
 # Database (Use production database)
 DATABASE_URL=postgresql://user:pass@prod-db-host:5432/unified_ai
 REDIS_URL=redis://prod-redis-host:6379
+REDIS_PASSWORD=
 
 # Application
 DEBUG=False
@@ -714,7 +716,7 @@ After completing all steps, verify:
 redis-cli ping
 
 # Check Redis URL in .env
-echo $REDIS_URL
+test -n "$REDIS_URL" && echo "Redis URL configured"
 ```
 
 **2. Database Connection Error**
@@ -758,3 +760,9 @@ python ml/scripts/train_all_models.py
 
 **Last Updated:** December 20, 2024
 
+
+### Local Redis authentication and upload limits
+
+Set the same strong random Redis password in the private `backend/.env` (never commit it). Start Docker Compose with `docker compose --env-file backend/.env up -d` from the repository root, or use `backend/setup_docker.sh`. Compose refuses to start until REDIS_PASSWORD is set. If using an external Redis service, configure REDIS_URL and REDIS_PASSWORD for that service (a password embedded in the URL takes precedence). Keep Redis on loopback unless explicitly required otherwise.
+
+Document uploads accept PDF, JPEG, PNG and TIFF only, with matching extensions, MIME types and signatures, at most 10 MiB per file and 10 documents per bulk request. Signature checks are not full malware analysis; configure a matching request size limit at any reverse proxy.
