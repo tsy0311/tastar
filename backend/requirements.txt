@@ -58,7 +58,7 @@ mypy==1.7.1
 
 # Machine Learning & Jupyter
 jupyter==1.0.0
-notebook==7.0.6
+notebook==7.6.3
 ipykernel==6.27.1
 matplotlib==3.8.2
 seaborn==0.13.0
