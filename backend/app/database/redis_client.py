@@ -13,6 +13,7 @@ async def get_redis() -> redis.Redis:
     if redis_client is None:
         redis_client = await redis.from_url(
             settings.REDIS_URL,
+            password=settings.REDIS_PASSWORD or None,
             encoding="utf-8",
             decode_responses=True
         )

@@ -16,6 +16,39 @@ import json
 
 router = APIRouter()
 
+MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+MAX_BULK_FILES = 10
+_DOCUMENT_TYPES = {
+    ".pdf": ("application/pdf", (b"%PDF-",)),
+    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
+    ".tiff": ("image/tiff", (b"II*\x00", b"MM\x00*")),
+    ".tif": ("image/tiff", (b"II*\x00", b"MM\x00*")),
+}
+
+
+async def validate_document(file: UploadFile):
+    """Allow only supported signatures and extensions; bound the in-memory read."""
+    _, dot, extension = (file.filename or "").rpartition(".")
+    suffix = "." + extension.lower() if dot else ""
+    supported = _DOCUMENT_TYPES.get(suffix)
+    if supported is None:
+        raise HTTPException(400, "Unsupported filename extension. Allowed: PDF, JPEG, PNG, TIFF")
+    mime_type, signatures = supported
+    claimed_type = file.content_type
+    if claimed_type == "image/jpg":
+        claimed_type = "image/jpeg"
+    if claimed_type != mime_type:
+        raise HTTPException(400, "Document content type does not match its extension")
+    content = await file.read(MAX_DOCUMENT_BYTES + 1)
+    if len(content) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(413, "Document exceeds 10 MiB upload limit")
+    if not content.startswith(signatures):
+        raise HTTPException(400, "Document signature does not match its extension")
+    return content, suffix, mime_type
+
+
 @router.post("/upload")
 async def upload_document(
     file: UploadFile = File(...),
@@ -36,34 +69,15 @@ async def upload_document(
     - Optional database storage
     """
     try:
-        # Validate file type
-        allowed_types = [
-            "application/pdf",
-            "image/jpeg",
-            "image/jpg",
-            "image/png",
-            "image/tiff"
-        ]
-        
-        if file.content_type not in allowed_types:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unsupported file type: {file.content_type}. Allowed: PDF, JPEG, PNG, TIFF"
-            )
-        
-        # Read file content
-        file_content = await file.read()
+        file_content, file_ext, mime_type = await validate_document(file)
         file_size = len(file_content)
-        
-        # Generate unique filename
-        file_ext = file.filename.split(".")[-1] if "." in file.filename else "pdf"
-        unique_filename = f"{uuid.uuid4()}.{file_ext}"
-        
+        unique_filename = f"{uuid.uuid4()}{file_ext}"
+
         # Save file
         file_path = document_service.save_uploaded_file(file_content, unique_filename)
         
         # Process document with enhanced OCR
-        result = await document_service.process_document(file_path, file.content_type)
+        result = await document_service.process_document(file_path, mime_type)
         
         if not result.get("success"):
             raise HTTPException(status_code=500, detail=result.get("error", "Processing failed"))
@@ -93,7 +107,7 @@ async def upload_document(
                     file_name=file.filename,
                     file_path=str(file_path),
                     file_size=file_size,
-                    mime_type=file.content_type,
+                    mime_type=mime_type,
                     ocr_status="completed" if result.get("ocr_available") else "failed",
                     ocr_processed_at=datetime.utcnow() if result.get("ocr_available") else None,
                     ocr_confidence_score=result.get("ocr_confidence"),
@@ -147,35 +161,18 @@ async def upload_multiple_documents(
     """
     Upload multiple documents at once
     """
+    if len(files) > MAX_BULK_FILES:
+        raise HTTPException(413, "Bulk upload limited to 10 documents")
     results = []
     
     for file in files:
         try:
-            # Validate file type
-            allowed_types = [
-                "application/pdf",
-                "image/jpeg",
-                "image/jpg",
-                "image/png",
-                "image/tiff"
-            ]
-            
-            if file.content_type not in allowed_types:
-                results.append({
-                    "filename": file.filename,
-                    "success": False,
-                    "error": f"Unsupported file type: {file.content_type}"
-                })
-                continue
-            
-            # Read and save file
-            file_content = await file.read()
-            file_ext = file.filename.split(".")[-1] if "." in file.filename else "pdf"
-            unique_filename = f"{uuid.uuid4()}.{file_ext}"
+            file_content, file_ext, mime_type = await validate_document(file)
+            unique_filename = f"{uuid.uuid4()}{file_ext}"
             file_path = document_service.save_uploaded_file(file_content, unique_filename)
             
             # Process document
-            result = await document_service.process_document(file_path, file.content_type)
+            result = await document_service.process_document(file_path, mime_type)
             
             if result.get("success"):
                 results.append({
@@ -192,6 +189,8 @@ async def upload_multiple_documents(
                     "error": result.get("error", "Processing failed")
                 })
         
+        except HTTPException as e:
+            results.append({"filename": file.filename, "success": False, "error": e.detail})
         except Exception as e:
             logger.error(f"Error processing {file.filename}: {e}")
             results.append({

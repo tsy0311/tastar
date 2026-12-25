@@ -74,6 +74,15 @@ if [ ! -f "docker-compose.yml" ]; then
     exit 1
 fi
 
+# Use the same secret as the backend; Compose refuses an empty password.
+if [ -f "backend/.env" ]; then
+    DOCKER_COMPOSE_CMD="$DOCKER_COMPOSE_CMD --env-file backend/.env"
+fi
+if ! $DOCKER_COMPOSE_CMD config --quiet; then
+    print_error "Set REDIS_PASSWORD in backend/.env (or export it) before running this script."
+    exit 1
+fi
+
 # Stop existing containers if they exist
 print_info "Checking for existing containers..."
 if $DOCKER_COMPOSE_CMD ps | grep -q "unified-ai-postgres\|unified-ai-redis"; then
@@ -118,7 +127,7 @@ fi
 print_info "Checking Redis health..."
 REDIS_READY=false
 for i in {1..30}; do
-    if $DOCKER_COMPOSE_CMD exec -T redis redis-cli ping &> /dev/null; then
+    if $DOCKER_COMPOSE_CMD exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping | grep -qx PONG' &> /dev/null; then
         REDIS_READY=true
         break
     fi
