@@ -34,7 +34,7 @@ pandas==2.3.3
 # If build fails, try: pip install scikit-learn --only-binary :all:
 scikit-learn>=1.5.0,<2.0.0
 torch>=2.0.0
-transformers==4.57.3
+transformers==5.25.0
 
 # OCR & Document Processing (Optional - for full OCR features)
 # Note: pytesseract may have compatibility issues with Python 3.14+
