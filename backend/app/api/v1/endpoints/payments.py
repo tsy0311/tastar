@@ -1,11 +1,12 @@
 """
 Payment Management Endpoints
 """
+import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from app.database.connection import get_db
-from app.database.models import Payment, PaymentAllocation, Invoice, User
+from app.database.models import Payment, PaymentAllocation, Invoice, User, Customer
 from app.core.dependencies import get_current_active_user
 from app.schemas.payment import PaymentCreate, PaymentResponse, PaymentAllocationCreate
 from datetime import date
@@ -145,6 +146,23 @@ async def create_payment(
     
     payment_number = f"PAY-{str(max_num + 1).zfill(6)}"
     
+    # Referenced customer and invoices must belong to the caller's company
+    if payment_data.customer_id and not db.query(Customer).filter(
+        Customer.id == uuid.UUID(str(payment_data.customer_id)),
+        Customer.company_id == current_user.company_id
+    ).first():
+        raise HTTPException(status_code=404, detail="Customer not found")
+    for allocation_data in payment_data.allocations or []:
+        try:
+            alloc_invoice_id = uuid.UUID(str(allocation_data.invoice_id))
+        except ValueError:
+            raise HTTPException(status_code=404, detail="Invoice not found")
+        if not db.query(Invoice).filter(
+            Invoice.id == alloc_invoice_id,
+            Invoice.company_id == current_user.company_id
+        ).first():
+            raise HTTPException(status_code=404, detail="Invoice not found")
+    
     # Create payment
     payment = Payment(
         company_id=current_user.company_id,
@@ -174,7 +192,10 @@ async def create_payment(
             db.add(allocation)
             
             # Update invoice balance
-            invoice = db.query(Invoice).filter(Invoice.id == allocation_data.invoice_id).first()
+            invoice = db.query(Invoice).filter(
+                Invoice.id == uuid.UUID(str(allocation_data.invoice_id)),
+                Invoice.company_id == current_user.company_id
+            ).first()
             if invoice:
                 invoice.paid_amount = (invoice.paid_amount or 0) + allocation_data.amount
                 invoice.balance_amount = invoice.total_amount - invoice.paid_amount

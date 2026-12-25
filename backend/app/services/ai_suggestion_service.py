@@ -138,7 +138,7 @@ For business data, be realistic and professional."""
         """Get suggestion from Anthropic Claude"""
         try:
             message = await self.anthropic_client.messages.create(
-                model="claude-3-haiku-20240307",  # Fast and cheap for suggestions
+                model="claude-haiku-5-5",  # Fast and cheap for suggestions
                 max_tokens=100,
                 messages=[
                     {"role": "user", "content": prompt}

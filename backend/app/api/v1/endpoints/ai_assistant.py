@@ -11,6 +11,15 @@ from app.core.logging import logger
 
 router = APIRouter()
 
+def _session_key(user: User, session_id: Optional[str]) -> str:
+    """Server-side history key bound to the caller's company and user.
+
+    The client-supplied session_id only names a conversation inside the caller's own
+    namespace, so it can never address another user's or company's history.
+    """
+    return f"{user.company_id}:{user.id}:{session_id or 'default'}"
+
+
 class ChatMessage(BaseModel):
     message: str = Field(..., description="User message to the AI assistant")
     session_id: Optional[str] = Field(None, description="Session ID for conversation history")
@@ -37,17 +46,17 @@ async def chat_with_assistant(
     - Business insights and reports
     """
     try:
-        session_id = chat_message.session_id or f"user_{current_user.id}"
+        session_id = chat_message.session_id or "default"
         
         result = await ai_service.chat(
             message=chat_message.message,
-            session_id=session_id,
+            session_id=_session_key(current_user, session_id),
             context=chat_message.context
         )
         
         return ChatResponse(
             response=result["response"],
-            session_id=result["session_id"],
+            session_id=session_id,
             conversation_length=result["conversation_length"]
         )
     
@@ -64,8 +73,8 @@ async def get_chat_history(
     Get conversation history for a session
     """
     try:
-        session_id = session_id or f"user_{current_user.id}"
-        history = ai_service.conversation_history.get(session_id, [])
+        session_id = session_id or "default"
+        history = ai_service.conversation_history.get(_session_key(current_user, session_id), [])
         
         return {
             "success": True,
@@ -87,10 +96,9 @@ async def clear_chat_history(
     Clear conversation history for a session
     """
     try:
-        session_id = session_id or f"user_{current_user.id}"
+        session_id = session_id or "default"
         
-        if session_id in ai_service.conversation_history:
-            del ai_service.conversation_history[session_id]
+        ai_service.conversation_history.pop(_session_key(current_user, session_id), None)
         
         return {
             "success": True,

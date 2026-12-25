@@ -1,7 +1,0 @@
-"""Database seeds package"""
-
-
-
-
-
-
