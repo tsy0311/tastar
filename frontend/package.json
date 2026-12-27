@@ -14,7 +14,7 @@
   "build": {
     "appId": "com.unifiedai.assistant",
     "productName": "Unified AI Assistant",
-    "electronVersion": "43.10.1",
+    "electronVersion": "45.8.2",
     "directories": {
       "output": "build",
       "buildResources": "build-resources"
@@ -94,7 +94,7 @@
   "license": "MIT",
   "devDependencies": {
     "7zip-bin": "^5.2.0",
-    "electron": "^43.10.1",
+    "electron": "^45.8.2",
     "electron-builder": "^26.15.0"
   },
   "dependencies": {
