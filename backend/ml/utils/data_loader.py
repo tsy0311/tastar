@@ -143,9 +143,9 @@ def _download_sample_data() -> Optional[pd.DataFrame]:
         # Try multiple document-related datasets
         hf_datasets_to_try = [
             # Text classification datasets that can be adapted
-            ("ag_news", "train[:100]"),  # News articles - can adapt to business docs
-            ("yelp_review_full", "train[:100]"),  # Reviews - can adapt
-            ("amazon_polarity", "train[:100]"),  # Product reviews
+            ("fancyzhx/ag_news", "train[:100]"),  # News articles - can adapt to business docs
+            ("Yelp/yelp_review_full", "train[:100]"),  # Reviews - can adapt
+            ("fancyzhx/amazon_polarity", "train[:100]"),  # Product reviews
         ]
         
         for dataset_name, split in hf_datasets_to_try:
@@ -153,7 +153,7 @@ def _download_sample_data() -> Optional[pd.DataFrame]:
                 print(f"  Trying {dataset_name}...")
                 # Add timeout and error handling
                 import signal
-                dataset = load_dataset(dataset_name, split=split, trust_remote_code=True)
+                dataset = load_dataset(dataset_name, split=split)
                 
                 data = []
                 for item in dataset:

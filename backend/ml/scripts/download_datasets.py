@@ -46,7 +46,7 @@ def download_document_datasets(output_dir: str = None, limit: int = 500):
     # 2. Hugging Face - AG News (can be adapted)
     print("\n2. Trying Hugging Face: ag_news (adaptable)")
     try:
-        df = download_huggingface_dataset("ag_news", split="train", limit=limit)
+        df = download_huggingface_dataset("fancyzhx/ag_news", split="train", limit=limit)
         if df is not None and not df.empty:
             # Adapt labels for document classification
             if 'text' in df.columns and 'label' in df.columns:
@@ -139,7 +139,7 @@ def download_sentiment_datasets(output_dir: str = None, limit: int = 500):
     # 1. IMDB Reviews
     print("\n1. Trying Hugging Face: imdb")
     try:
-        df = download_huggingface_dataset("imdb", split="train", limit=limit)
+        df = download_huggingface_dataset("stanfordnlp/imdb", split="train", limit=limit)
         if df is not None and not df.empty:
             # Map to sentiment labels
             if 'label' in df.columns:
@@ -157,7 +157,7 @@ def download_sentiment_datasets(output_dir: str = None, limit: int = 500):
     # 2. Yelp Reviews
     print("\n2. Trying Hugging Face: yelp_review_full")
     try:
-        df = download_huggingface_dataset("yelp_review_full", split="train", limit=limit)
+        df = download_huggingface_dataset("Yelp/yelp_review_full", split="train", limit=limit)
         if df is not None and not df.empty:
             if 'label' in df.columns:
                 # Convert label to int if it's a string (yelp uses 0-4 ratings)
@@ -206,7 +206,8 @@ def download_entity_extraction_datasets(output_dir: str = None, limit: int = 500
     print("\n1. Trying Hugging Face: conll2003")
     try:
         from datasets import load_dataset
-        dataset = load_dataset("conll2003", split="train")
+        # Script-only repo: datasets 4+ reads it from the Hub's Parquet branch
+        dataset = load_dataset("eriktks/conll2003", revision="refs/convert/parquet", split="train")
         if limit:
             dataset = dataset.select(range(min(limit, len(dataset))))
         
